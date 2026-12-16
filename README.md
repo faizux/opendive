@@ -1,27 +1,71 @@
 # opendive
 
-A local, voice-controlled computer-use agent for Windows, in the spirit of OpenAI's Skydive.
-You talk, it operates your PC. Everything (speech recognition, the model, the actions) runs on your machine.
+**A local, voice-controlled computer-use agent for Windows.** You talk, it operates your PC.
+Speech recognition, the model and the actions all run on your own machine. Nothing is sent to the cloud.
 
-## How it's fast
+Inspired by cloud voice computer-use products, built to run entirely offline on a consumer GPU.
 
-| Skydive-style goal | How opendive does it locally |
-|---|---|
-| Talk instead of type | Mic is always on; voice-activity detection ends each phrase when you pause; Whisper `small.en` on the GPU transcribes in roughly 0.2 to 0.5 s |
-| Understand the screen instantly | Reads the **Windows UI Automation tree** (real buttons, fields, links, with names) in under a second, instead of making the model guess pixels from a screenshot |
-| Act instantly | Invokes elements directly through accessibility APIs (no mouse travel). `open` launches apps, files and URLs in one step |
-| No waiting for the full reply | The model streams **one JSON action per line**, and each action runs the moment its line is complete |
-| Several clicks per thought | The model can chain actions (click field, type, Enter) in one turn |
-| Vision when needed | If the UI tree is empty (games, canvas apps) or the model asks to `look`, it gets a screenshot and clicks by 0 to 1000 coordinates |
-| Interrupt anytime | Say "stop", press **Ctrl+Shift+X**, or move the mouse into a screen corner. Saying a new command switches to it |
+## Features
 
-Model: **Holo3.1-4B (Q4)**, a 4B vision-language model trained for computer use (Apache 2.0), about 3.7 GB, kept loaded in VRAM.
-Whisper plus Holo fit together in the 8 GB on an RTX A2000 Ada.
+- **Hands-free voice**: the mic is always on, voice-activity detection ends each phrase when you pause, and
+  faster-whisper `small.en` on the GPU transcribes it in about 0.15 s.
+- **Reads the screen like a screen reader**: the Windows UI Automation tree gives the real buttons, fields,
+  links and tabs of the window in front, with names, in one call (about 0.1 s), instead of guessing pixels.
+- **Acts instantly**: elements are invoked directly through accessibility APIs. `open` launches apps, files and URLs in one step.
+- **Streams actions**: the model writes one JSON action per line, and each runs as soon as its line is complete.
+- **Vision fallback**: if an app has no readable UI tree (games, canvases) it gets a screenshot and clicks by position.
+- **Live transcript overlay + tray icon**: see what it heard, what it is doing and its answer; no console window needed.
+- **Interrupt anytime**: say "stop", press Ctrl+Shift+X, or move the mouse into a screen corner.
+
+## How it works
+
+```
+mic -> VAD -> faster-whisper (GPU) -> command
+                                        |
+      +---------------------------------+
+      v
+  read UI tree of the active window (UIA)  --(empty?)-->  screenshot
+      |
+      v
+  local VLM (Holo3.1-4B via Ollama) streams JSON actions, one per line
+      |
+      v
+  execute each action (invoke / type / key / open ...) -> re-read screen -> repeat until "done"
+```
+
+Default model: **Holo3.1-4B (Q4)**, a 4B vision-language model trained for computer use (Apache 2.0), about 3.7 GB, kept in VRAM.
+
+## Requirements
+
+- Windows 10 or 11
+- Python 3.10 to 3.12
+- [Ollama](https://ollama.com/download)
+- NVIDIA GPU with 6 GB+ VRAM recommended (Whisper falls back to CPU without one)
+- About 8 GB free disk space (CUDA libraries ~2.5 GB, model ~3.7 GB)
+- A microphone for voice mode
 
 ## Setup (once)
 
-1. Install **Python 3.11 or 3.12** (tick "Add to PATH") and **Ollama** (you already have it).
-2. Double-click **`setup.bat`**. It creates a virtual environment, installs packages, and pulls the model.
+```
+git clone https://github.com/faizux/opendive.git
+cd opendive
+setup.bat
+```
+
+`setup.bat` creates a virtual environment, installs the packages and pulls the model with Ollama.
+
+## Example speed
+
+Measured on a laptop RTX 2000 Ada (8 GB):
+
+| Step | Time |
+|---|---|
+| Read the UI tree | 0.1-0.2 s (0.5 s for a long web page) |
+| Speech to text | 0.13-0.19 s |
+| Time to first action | 0.4-0.9 s (2-4 s if the GPU is power-throttled) |
+| "open notepad and type hello" | 4.6 s end to end |
+| "open edge, go to wikipedia.org and search for Karachi" | 18-26 s |
+| VRAM, model + Whisper | 4.5 GB |
 
 ## Use
 
@@ -57,17 +101,30 @@ The log prints the timing of every round (how long it took to read the UI, when 
 - Most of each step is the model generating ~10 tokens, so GPU clock speed matters most. On a laptop,
   plug in and use the maker's Performance mode. If `nvidia-smi` shows the GPU stuck at ~210 MHz while
   the agent runs, it is being power or thermal limited and every step takes 3 to 4 s instead of under 1 s.
-- Setup needs about 6 GB free on C: (CUDA wheels ~2.5 GB, model ~3.7 GB in Ollama's folder).
 
 ## Safety
 
 The agent is told never to type passwords or card numbers, and not to delete, send, buy or submit unless you clearly asked.
 It still controls your real mouse and keyboard, so watch it at first. Corner-of-screen fail-safe and Ctrl+Shift+X always work.
 
-## Honest limits vs. Skydive
+## Limits
 
-A 4B local model is much weaker than OpenAI's cloud model. Simple and medium tasks in normal Windows apps and browsers work well.
-Long multi-app workflows, or anything that needs real reasoning, will fail more often. Expect about 1 to 2 s per step, not 300 clicks a minute.
+A 4B local model is much weaker than large cloud models. Simple and medium tasks in normal Windows apps and browsers work well.
+Long multi-app workflows, or anything that needs real reasoning, fail more often. Expect about 1 to 2 s per step.
+Apps with little accessibility information fall back to screenshot clicking, which is less accurate.
+
+## Roadmap
+
+- Better vision fallback (grounding with element boxes drawn on the screenshot)
+- Wake word and push-to-talk options
+- Per-app hints and memory of past tasks
+- Installer / one-click setup
+
+## Contributing
+
+Issues and pull requests are welcome. Set `agent.debug` to `true` in `config.json` and attach the relevant
+part of `last_run.log` when reporting a failed task (check it for anything private first: it contains the
+window titles and element names the agent saw).
 
 ## License
 
