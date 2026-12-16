@@ -21,7 +21,8 @@
     "whisper_device": "cuda",
     "vad_silence_ms": 600,
     "vad_sensitivity": 3.0,
-    "tts": true
+    "tts": true,
+    "vocabulary": "Open VLC player, Notepad, PDF, Chrome, Edge, YouTube, WhatsApp, File Explorer, Downloads, Settings, Spotify, Word, Excel."
   },
   "hotkeys": {
     "stop": "ctrl+shift+x",
@@ -30,7 +31,7 @@
   "visual": {
     "enabled": true,
     "real_mouse": true,
-    "cursor_ms": 180,
+    "cursor_ms": 120,
     "live_type_max": 40,
     "scan": true,
     "hide_from_capture": true

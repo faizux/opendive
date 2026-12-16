@@ -93,7 +93,8 @@ class Ears:
     def _transcribe(self, audio):
         t0 = time.time()
         segs, _ = self.whisper.transcribe(audio, beam_size=1, vad_filter=True, language="en",
-                                          condition_on_previous_text=False)
+                                          condition_on_previous_text=False,
+                                          initial_prompt=self.cfg.get("vocabulary") or None)
         text = " ".join(s.text.strip() for s in segs).strip()
         # Whisper sometimes hallucinates these on noise
         if text and text.lower().strip(" .!?") not in ("you", "thank you", "thanks for watching", "bye"):

@@ -8,7 +8,7 @@ import pyautogui
 import pyperclip
 import uiautomation as auto
 
-from .observe import BROWSERS
+from .observe import BROWSERS, foreground_hwnd, win_pid, win_title
 
 pyautogui.FAILSAFE = True   # slam the mouse into a screen corner to abort
 pyautogui.PAUSE = 0.03
@@ -83,16 +83,13 @@ _APP_ALIASES = {"edge": "msedge", "microsoft edge": "msedge", "chrome": "chrome"
 
 
 def _fg_handle():
-    try:
-        return auto.GetForegroundControl().GetTopLevelControl().NativeWindowHandle
-    except Exception:
-        return None
+    return foreground_hwnd()
 
 
 def _fg_app():
     try:
         import psutil
-        return psutil.Process(auto.GetForegroundControl().GetTopLevelControl().ProcessId).name().lower()
+        return psutil.Process(win_pid(foreground_hwnd())).name().lower()
     except Exception:
         return ""
 
@@ -110,10 +107,8 @@ def _wait_page(url=None, timeout=5.0, before=None):
 
 
 def _fg_title():
-    try:
-        return auto.GetForegroundControl().GetTopLevelControl().Name or ""
-    except Exception:
-        return ""
+    h = foreground_hwnd()
+    return win_title(h) if h else ""
 
 
 def _wait_new_foreground(before, timeout=4.0):
@@ -162,6 +157,8 @@ def _invoke(el):
 def execute(a, obs, to_screen):
     """Run one action. Returns a short result string for the history."""
     do = a.get("do")
+    do = {"press": "key", "hotkey": "key", "keypress": "key", "write": "type", "launch": "open",
+          "start": "open", "goto": "open", "navigate": "open"}.get(do, do)   # names small models invent
 
     if do == "click":
         if "id" in a:
@@ -193,6 +190,11 @@ def execute(a, obs, to_screen):
 
     if do == "type":
         text = str(a.get("text", ""))
+        if not text and not a.get("enter"):
+            raise ActionError("type needs non-empty text")
+        if not text:
+            pyautogui.press("enter")
+            return "pressed Enter"
         if "id" in a:
             el = _element(obs, a)
             set_ok = False
@@ -277,21 +279,29 @@ def execute(a, obs, to_screen):
         return f"opened {target}" + (f", now in window '{title}'" if title else "")
 
     if do == "focus":
-        title = str(a["window"]).lower()
-        for w in auto.GetRootControl().GetChildren():
-            try:
-                name = w.Name or ""
-            except Exception:  # a window that is closing
-                continue
-            if name and title in name.lower():
-                try:
-                    w.SetActive()
-                    w.SetFocus()
-                except Exception:
-                    pass
-                time.sleep(0.2)
-                return f"focused '{name}'"
-        raise ActionError(f"no window matching '{a['window']}'")
+        import ctypes
+        want = str(a["window"]).lower()
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def cb(hwnd, _):
+            t = win_title(hwnd)
+            if t and want in t.lower() and ctypes.windll.user32.IsWindowVisible(hwnd):
+                found.append((hwnd, t))
+            return True
+
+        ctypes.windll.user32.EnumWindows(cb, 0)
+        if not found:
+            raise ActionError(f"no window matching '{a['window']}'")
+        hwnd, name = found[0]
+        try:
+            w = auto.ControlFromHandle(hwnd)
+            w.SetActive()
+            w.SetFocus()
+        except Exception:
+            pass
+        time.sleep(0.2)
+        return f"focused '{name}'"
 
     if do == "wait":
         time.sleep(min(float(a.get("seconds", 1)), 10))

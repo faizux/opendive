@@ -65,6 +65,7 @@ class Agent:
     def run(self, request):
         history, want_look = [], False
         last_sig, repeats = None, 0
+        seen = {}   # how often each exact action ran in this task
         self.left_at = None   # where we left the pointer; if it moves elsewhere, you took over
         if self.cfg.get("debug"):
             open(DEBUG_LOG, "w", encoding="utf-8").write(f"request: {request}\n")
@@ -105,7 +106,8 @@ class Agent:
                     do = a.get("do")
                     self.log(f"    -> {a}")
                     if do == "say":
-                        self.speak(a.get("text", ""))
+                        said = a.get("text", "")
+                        self.speak(said)
                         continue
                     if do in ("done", "ask"):
                         finished = a.get("text") or "Done."
@@ -122,8 +124,13 @@ class Agent:
                     if repeats >= 3:
                         self.log("    same action 4 times in a row; giving up")
                         return "I seem to be stuck repeating the same step, so I stopped."
-                    if repeats:
-                        history.append(f"- NOTE: you just did {a} already and it did not finish the task;"
+                    seen[sig] = seen.get(sig, 0) + 1
+                    if seen[sig] >= 4:
+                        self.log("    same action 4 times in this task; giving up")
+                        self.event("fx", {"kind": "done"})
+                        return "I keep trying the same thing without success, so I stopped."
+                    if repeats or seen[sig] >= 2:
+                        history.append(f"- NOTE: you already did {a} and it did not finish the task;"
                                        " do something different or reply done")
                     if self._user_took_mouse():
                         self.log("    you moved the mouse; stopping")
@@ -156,6 +163,10 @@ class Agent:
                 self.event("fx", {"kind": "done"})
                 self.log(f"=== finished in {time.time() - t_start:.1f}s")
                 return finished
+            if n_actions == 0 and not want_look and any('"say"' in r for r in ["".join(raw)]):
+                # it only talked (e.g. a greeting or a question back): that is the answer, don't loop
+                self.event("fx", {"kind": "done"})
+                return ""
             if n_actions == 0 and not want_look:
                 history.append("- (you produced no valid action; reply with JSON lines only)")
                 if self.cfg.get("debug"):

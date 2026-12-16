@@ -81,21 +81,65 @@ def _name(c):
         return ""
 
 
-def list_windows():
-    out = []
+_u32 = __import__("ctypes").windll.user32
+_dwm = __import__("ctypes").windll.dwmapi
+_MY_PID = __import__("os").getpid()
+
+
+def win_title(hwnd):
+    """Window title without sending the window a message (a window whose thread is busy, e.g. the
+    speech engine's while it talks, would otherwise block us for 10 s)."""
+    import ctypes
+    buf = ctypes.create_unicode_buffer(512)
+    _u32.InternalGetWindowText(hwnd, buf, 512)
+    return _clean(buf.value)
+
+
+def win_pid(hwnd):
+    import ctypes
+    pid = ctypes.c_ulong()
+    _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def foreground_hwnd():
+    """Top-level window in front, skipping opendive's own windows."""
+    h = _u32.GetForegroundWindow()
+    if h:
+        h = _u32.GetAncestor(h, 2) or h   # GA_ROOT
+    if h and win_pid(h) == _MY_PID:
+        h = _u32.GetWindow(h, 2)   # GW_HWNDNEXT: the window under ours
+        while h and (not _u32.IsWindowVisible(h) or win_pid(h) == _MY_PID or not win_title(h)):
+            h = _u32.GetWindow(h, 2)
+    return h or None
+
+
+def _cloaked(hwnd):
+    import ctypes
+    v = ctypes.c_int(0)
     try:
-        children = auto.GetRootControl().GetChildren()
+        _dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(v), ctypes.sizeof(v))  # DWMWA_CLOAKED
     except Exception:
-        return out
-    for w in children:
-        try:
-            name = w.Name
-            if name.startswith("opendive"):  # our own transcript overlay
-                continue
-            if name and w.ControlTypeName == "WindowControl" and not w.IsOffscreen:
-                out.append(_clean(name))
-        except Exception:
-            continue
+        return False
+    return v.value != 0
+
+
+def list_windows():
+    """Titles of the visible app windows (Win32 only, no UI Automation calls)."""
+    import ctypes
+    out = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def cb(hwnd, _):
+        if (_u32.IsWindowVisible(hwnd) and not _u32.GetWindow(hwnd, 4)   # GW_OWNER: skip owned popups
+                and not (_u32.GetWindowLongW(hwnd, -20) & 0x80)          # WS_EX_TOOLWINDOW
+                and win_pid(hwnd) != _MY_PID and not _cloaked(hwnd)):
+            t = win_title(hwnd)
+            if t and t != "Program Manager":
+                out.append(t)
+        return True
+
+    _u32.EnumWindows(cb, 0)
     return out
 
 
@@ -128,7 +172,7 @@ def _collect_fast(top, win_rect):
     if _query is None:
         _query = _make_query()
     iuia, cond, cache = _query
-    root = iuia.ElementFromHandle(top.NativeWindowHandle) if top.NativeWindowHandle else top.Element
+    root = iuia.ElementFromHandle(top.NativeWindowHandle)
     try:
         arr = root.FindAllBuildCache(4, cond, cache)  # 4 = TreeScope_Descendants
     except Exception:  # timed out (app busy, page loading): give it a moment and try once more
@@ -180,36 +224,21 @@ def _collect_walk(top, win_rect, t0, time_budget, max_depth, max_nodes):
 def observe(max_depth=30, max_nodes=2500, time_budget=0.8):
     """List the interactive elements of the foreground window."""
     t0 = time.time()
-    win = auto.GetForegroundControl()
+    hwnd = foreground_hwnd()
+    top = auto.ControlFromHandle(hwnd) if hwnd else None
+    title = win_title(hwnd) if hwnd else ""
     try:
-        top = win.GetTopLevelControl() if win else None
-    except Exception:
-        top = None
-    if top is None:
-        top = win
-    title = _name(top) if top else ""
-    if title.startswith("opendive"):
-        # our own overlay somehow got focus: read the window under it instead
-        try:
-            u32 = __import__("ctypes").windll.user32
-            h = u32.GetWindow(top.NativeWindowHandle, 2)  # GW_HWNDNEXT
-            while h and (not u32.IsWindowVisible(h) or _name(auto.ControlFromHandle(h)).startswith("opendive")
-                         or not _name(auto.ControlFromHandle(h))):
-                h = u32.GetWindow(h, 2)
-            if h:
-                top = auto.ControlFromHandle(h)
-                title = _name(top)
-        except Exception:
-            pass
-    try:
-        app = __import__("psutil").Process(top.ProcessId).name()
+        app = __import__("psutil").Process(win_pid(hwnd)).name() if hwnd else "?"
     except Exception:
         app = "?"
 
     raw = []
     if top:
         try:
-            win_rect = _rect(top)
+            import ctypes.wintypes
+            r = ctypes.wintypes.RECT()
+            _u32.GetWindowRect(hwnd, ctypes.byref(r))
+            win_rect = (r.left, r.top, r.right, r.bottom)
         except Exception:
             win_rect = (-10 ** 6, -10 ** 6, 10 ** 6, 10 ** 6)
         try:

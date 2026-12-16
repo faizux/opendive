@@ -233,7 +233,8 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
             post("heard", cmd)
             post("state", "thinking")
         result = agent.run(cmd)
-        speak(result)
+        if result:
+            speak(result)
         post("state", idle_state())
 
     if args.command:
