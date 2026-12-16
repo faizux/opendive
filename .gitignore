@@ -1,0 +1,8 @@
+# virtual environment and caches
+.venv/
+__pycache__/
+*.pyc
+
+# logs (they contain window titles and screen contents from your PC)
+*.log
+*.log.1

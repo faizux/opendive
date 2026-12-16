@@ -1,0 +1,15 @@
+requests
+uiautomation
+psutil
+pyautogui
+pyperclip
+mss
+pillow
+numpy
+sounddevice
+faster-whisper
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
+pyttsx3
+keyboard
+pystray

@@ -1,0 +1,30 @@
+{
+  "llm": {
+    "backend": "ollama",
+    "url": "http://localhost:11434",
+    "model": "ahmadwaqar/holo-3.1:4b-q4",
+    "num_ctx": 8192,
+    "temperature": 0.0,
+    "no_think": true,
+    "max_tokens": 300
+  },
+  "agent": {
+    "max_rounds": 25,
+    "max_elements": 150,
+    "observe_budget_s": 0.8,
+    "auto_look_below": 3,
+    "settle_s": 0.15,
+    "debug": true
+  },
+  "voice": {
+    "whisper_model": "small.en",
+    "whisper_device": "cuda",
+    "vad_silence_ms": 600,
+    "vad_sensitivity": 3.0,
+    "tts": true
+  },
+  "hotkeys": {
+    "stop": "ctrl+shift+x",
+    "toggle_mic": "ctrl+alt+space"
+  }
+}
