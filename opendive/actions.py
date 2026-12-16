@@ -34,47 +34,8 @@ def _paste(text):
             pass
 
 
-# How actions use the mouse and keyboard. The agent sets these from config.json "visual".
-MOUSE = {
-    "real": False,         # True: glide the real pointer to each element and really click/type there
-    "ms": 180,             # glide duration
-    "live_type_max": 40,   # text up to this many characters is typed key by key (visible); longer is pasted
-    "type_interval": 0.012,
-    "on_click": None,      # callback(point) just before a click, for the ripple effect
-}
-
-
-def _screen_ok(x, y):
-    w, h = pyautogui.size()
-    return 0 < x < w - 1 and 0 < y < h - 1   # never glide into a corner (that is the fail-safe)
-
-
-def _glide(x, y):
-    pyautogui.moveTo(x, y, duration=MOUSE["ms"] / 1000, tween=pyautogui.easeOutQuad)
-
-
 def _click_point(x, y, button="left", clicks=1):
-    if MOUSE["real"]:
-        _glide(x, y)
-    if MOUSE["on_click"]:
-        MOUSE["on_click"]((x, y))
     pyautogui.click(x, y, clicks=clicks, button=button, duration=0)
-
-
-def _real_target(el):
-    """Center of the element if the real pointer can reach it, else None (use UI Automation instead)."""
-    l, t, r, b = el.rect
-    x, y = el.center
-    if r - l < 2 or b - t < 2 or not _screen_ok(x, y):
-        return None
-    return x, y
-
-
-def _type_text(text):
-    if MOUSE["real"] and len(text) <= MOUSE["live_type_max"] and text.isascii() and "\n" not in text:
-        pyautogui.write(text, interval=MOUSE["type_interval"])   # visible, key by key
-    else:
-        _paste(text)
 
 
 _APP_ALIASES = {"edge": "msedge", "microsoft edge": "msedge", "chrome": "chrome", "google chrome": "chrome",
@@ -163,15 +124,7 @@ def execute(a, obs, to_screen):
     if do == "click":
         if "id" in a:
             el = _element(obs, a)
-            pt = _real_target(el) if MOUSE["real"] else None
-            if pt:
-                _click_point(*pt)
-                how = "clicked"
-            elif el.kind not in ("edit", "document", "combobox"):
-                how = _invoke(el)
-            else:
-                _click_point(*el.center)
-                how = "clicked"
+            how = _invoke(el) if el.kind not in ("edit", "document", "combobox") else (_click_point(*el.center) or "clicked")
             return f"{how} [{el.id}] {el.kind} '{el.name[:40]}'"
         x, y = to_screen(float(a["x"]), float(a["y"]))
         _click_point(x, y)
@@ -198,7 +151,7 @@ def execute(a, obs, to_screen):
         if "id" in a:
             el = _element(obs, a)
             set_ok = False
-            if el.kind == "edit" and not a.get("append") and not (MOUSE["real"] and _real_target(el)):
+            if el.kind == "edit" and not a.get("append"):
                 try:
                     el.ctrl.GetValuePattern().SetValue(text)
                     set_ok = True
@@ -212,14 +165,14 @@ def execute(a, obs, to_screen):
                     pyautogui.hotkey("ctrl", "end")
                 elif not a.get("append"):
                     pyautogui.hotkey("ctrl", "a")
-                _type_text(text)
+                _paste(text)
             else:
                 try:
                     el.ctrl.SetFocus()
                 except Exception:
                     pass
         else:
-            _type_text(text)
+            _paste(text)
         if a.get("enter"):
             before = _fg_title()
             pyautogui.press("enter")
@@ -237,8 +190,7 @@ def execute(a, obs, to_screen):
 
     if do == "scroll":
         if "id" in a:
-            x, y = _element(obs, a).center
-            _glide(x, y) if MOUSE["real"] else pyautogui.moveTo(x, y)
+            pyautogui.moveTo(*_element(obs, a).center)
         amount = int(a.get("amount", 5))
         pyautogui.scroll(amount * 120 if a.get("direction", "down") == "up" else -amount * 120)
         return f"scrolled {a.get('direction', 'down')}"

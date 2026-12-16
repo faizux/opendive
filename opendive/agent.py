@@ -4,7 +4,6 @@ import time
 
 import pyautogui
 
-from . import actions
 from .actions import ActionError, execute
 from .observe import observe
 
@@ -52,12 +51,6 @@ class Agent:
         self.llm, self.screen, self.cfg = llm, screen, cfg
         # visual: {"enabled", "cursor_ms", "real_mouse", "scan"}; None when nothing is shown on screen
         self.visual = visual if visual and visual.get("enabled", True) else None
-        v = visual or {}
-        self.real_mouse = v.get("real_mouse", True)
-        actions.MOUSE.update(real=self.real_mouse, ms=int(v.get("cursor_ms", 180)),
-                             live_type_max=int(v.get("live_type_max", 40)))
-        if self.visual:
-            actions.MOUSE["on_click"] = lambda p: self.event("fx", {"kind": "click", "point": p})
         self.speak, self.log = speak, log
         self.stop_flag = stop_flag or (lambda: False)
         self.event = event or (lambda kind, text="": None)  # for the on-screen transcript
@@ -66,7 +59,6 @@ class Agent:
         history, want_look = [], False
         last_sig, repeats = None, 0
         seen = {}   # how often each exact action ran in this task
-        self.left_at = None   # where we left the pointer; if it moves elsewhere, you took over
         if self.cfg.get("debug"):
             open(DEBUG_LOG, "w", encoding="utf-8").write(f"request: {request}\n")
         t_start = time.time()
@@ -132,16 +124,11 @@ class Agent:
                     if repeats or seen[sig] >= 2:
                         history.append(f"- NOTE: you already did {a} and it did not finish the task;"
                                        " do something different or reply done")
-                    if self._user_took_mouse():
-                        self.log("    you moved the mouse; stopping")
-                        self.event("fx", {"kind": "done"})
-                        return "You moved the mouse, so I stopped. Say the command again to continue."
                     self.event("state", "acting")
                     self.event("step", describe(a, obs))
                     self._show(a, obs, img_size)
                     try:
                         res = execute(a, obs, lambda x, y: self.screen.to_screen(x, y, "rel1000", img_size))
-                        self.left_at = pyautogui.position()
                         history.append(f"- {res}")
                         n_actions += 1
                         time.sleep(self.cfg["settle_s"])
@@ -174,12 +161,6 @@ class Agent:
         self.event("fx", {"kind": "done"})
         return "I ran out of steps before finishing."
 
-    def _user_took_mouse(self):
-        if not self.real_mouse or self.left_at is None:
-            return False
-        x, y = pyautogui.position()
-        return abs(x - self.left_at[0]) + abs(y - self.left_at[1]) > 40
-
     def _show(self, a, obs, img_size):
         """Show the action on screen just before it runs: the agent cursor glides to the target, which
         gets highlighted; then a click ripple, typing bubble, keycaps or toast. Costs cursor_ms per action."""
@@ -200,14 +181,14 @@ class Agent:
             verb = {"click": "Click", "double_click": "Double-click", "right_click": "Right-click",
                     "type": "Type", "scroll": "Scroll"}.get(do, str(do).capitalize())
             label = f"{verb} \u00b7 {el.name[:40]}" if el and el.name else verb
-            self.event("fx", {"kind": "target", "point": point, "rect": rect, "label": label,
-                              "cursor": not self.real_mouse})
-            if not self.real_mouse:
+            self.event("fx", {"kind": "target", "point": point, "rect": rect, "label": label})
+            if self.visual.get("real_mouse"):
+                pyautogui.moveTo(*point, duration=ms / 1000)
+            else:
                 time.sleep(ms / 1000)
         if do in ("click", "double_click", "right_click") and point:
-            if not self.real_mouse:
-                self.event("fx", {"kind": "click", "point": point})
-        elif do == "type" and not self.real_mouse:
+            self.event("fx", {"kind": "click", "point": point})
+        elif do == "type":
             self.event("fx", {"kind": "type", "rect": rect, "text": str(a.get("text", ""))})
             if a.get("enter"):
                 self.event("fx", {"kind": "keys", "keys": ["enter"]})

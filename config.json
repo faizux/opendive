@@ -29,11 +29,10 @@
     "toggle_mic": "ctrl+alt+space"
   },
   "visual": {
-    "enabled": true,
-    "real_mouse": true,
-    "cursor_ms": 120,
-    "live_type_max": 40,
-    "scan": true,
+    "enabled": false,
+    "real_mouse": false,
+    "cursor_ms": 200,
+    "scan": false,
     "hide_from_capture": true
   }
 }

@@ -154,14 +154,9 @@ def run_demo(ui, cfg):
         plan.append({"do": "type", "id": edits[0].id, "text": "hello from opendive", "enter": True})
     plan += [{"do": "click", "id": b.id} for b in buttons[:3]]
     plan += [{"do": "key", "keys": "ctrl+l"}, {"do": "scroll", "direction": "down"}]
-    from opendive import actions
     for a in plan:
         post("step", describe(a, obs))
         agent._show(a, obs, None)
-        el = obs.by_id.get(a.get("id"))
-        if agent.real_mouse and el and actions._real_target(el):
-            actions._glide(*el.center)          # moves the real pointer, but never clicks
-            post("fx", {"kind": "click", "point": el.center})
         time.sleep(0.9)
     post("fx", {"kind": "done"})
     post("reply", "That's what each action looks like.")
