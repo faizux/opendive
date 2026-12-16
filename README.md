@@ -11,10 +11,10 @@ Inspired by cloud voice computer-use products, built to run entirely offline on 
   faster-whisper `small.en` on the GPU transcribes it in about 0.15 s.
 - **Reads the screen like a screen reader**: the Windows UI Automation tree gives the real buttons, fields,
   links and tabs of the window in front, with names, in one call (about 0.1 s), instead of guessing pixels.
-- **Acts instantly**: elements are invoked directly through accessibility APIs. `open` launches apps, files and URLs in one step.
+- **Acts fast**: it knows exactly where each element is, so the pointer goes straight there (or acts silently through accessibility APIs if you prefer). `open` launches apps, files and URLs in one step.
 - **Streams actions**: the model writes one JSON action per line, and each runs as soon as its line is complete.
 - **Vision fallback**: if an app has no readable UI tree (games, canvases) it gets a screenshot and clicks by position.
-- **See every action live**: an agent cursor glides to each target, which is highlighted; typing, shortcuts and app launches are shown too.
+- **See every action live**: the real mouse pointer glides to each target and clicks it, text is typed live, and targets, shortcuts and app launches are highlighted.
 - **Live transcript overlay + tray icon**: see what it heard, each step and its answer; no console window needed.
 - **Interrupt anytime**: say "stop", press Ctrl+Shift+X, or move the mouse into a screen corner.
 
@@ -89,19 +89,20 @@ The log prints the timing of every round (how long it took to read the UI, when 
 
 ## See what it's doing
 
-opendive acts through accessibility APIs, which are invisible by themselves, so it shows every action on screen:
+opendive uses your **real mouse pointer**, so you can follow every step:
 
-- An **agent cursor** (a blue dot labelled "opendive") glides to each target just before the action fires.
-- The **target is outlined**, with a label such as `Click · Search Wikipedia`; clicks show a ripple.
-- **Typing** appears in a bubble next to the field; **shortcuts** show as keycaps (`Ctrl` + `L`, `Enter`);
-  **opening** an app or URL shows a toast; a faint **scan** outlines the elements it just read.
+- The pointer **glides** to each button, link or field (about 180 ms) and **really clicks** there; a ripple marks the click.
+- Short text is **typed live**, key by key, into the field (longer text is pasted).
+- The target is briefly **outlined** with a label such as `Click · Search Wikipedia`; shortcuts show as keycaps
+  (`Ctrl` + `L`); opening an app or URL shows a toast; a faint **scan** outlines the elements it just read.
 - The transcript card lists the steps as they happen (✓ done, ● current).
+- **Move the mouse yourself during a task and opendive stops**, so it never fights you. Moving it into a
+  screen corner or pressing Ctrl+Shift+X also stops it.
 
-This costs `visual.cursor_ms` (200 ms) per element action. Settings in `config.json` → `visual`:
-`enabled`, `cursor_ms`, `scan`, `real_mouse` (move the real pointer instead of the agent cursor) and
-`hide_from_capture` (the overlay is invisible to screenshots so the model never sees it).
+Settings in `config.json` → `visual`: `real_mouse` (set `false` to act silently through UI Automation with a
+drawn "agent cursor" instead), `cursor_ms`, `live_type_max`, `scan`, `hide_from_capture`.
 
-- `python run.py --demo` plays the effects over the window in front without touching anything.
+- `python run.py --demo` shows the effects and glides the pointer over the window in front, without clicking anything.
 - Add `--record` to make the overlay visible to screen recorders, e.g. for a demo video.
 - `python run.py --overlay "open notepad and type hi"` runs one typed command with everything shown.
 

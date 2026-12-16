@@ -251,7 +251,8 @@ class Effects:
         kind = d.get("kind")
         try:
             if kind == "target":
-                self._glide(*d["point"])
+                if d.get("cursor", True):
+                    self._glide(*d["point"])
                 if d.get("rect"):
                     self._highlight(d["rect"], d.get("label", ""))
             elif kind == "click":

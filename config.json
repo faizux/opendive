@@ -29,8 +29,9 @@
   },
   "visual": {
     "enabled": true,
-    "cursor_ms": 200,
-    "real_mouse": false,
+    "real_mouse": true,
+    "cursor_ms": 180,
+    "live_type_max": 40,
     "scan": true,
     "hide_from_capture": true
   }
