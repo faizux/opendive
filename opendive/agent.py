@@ -47,8 +47,10 @@ If something failed or the screen did not change, try a different approach inste
 
 
 class Agent:
-    def __init__(self, llm, screen, cfg, speak=print, log=print, stop_flag=None, event=None):
+    def __init__(self, llm, screen, cfg, speak=print, log=print, stop_flag=None, event=None, visual=None):
         self.llm, self.screen, self.cfg = llm, screen, cfg
+        # visual: {"enabled", "cursor_ms", "real_mouse", "scan"}; None when nothing is shown on screen
+        self.visual = visual if visual and visual.get("enabled", True) else None
         self.speak, self.log = speak, log
         self.stop_flag = stop_flag or (lambda: False)
         self.event = event or (lambda kind, text="": None)  # for the on-screen transcript
@@ -68,6 +70,9 @@ class Agent:
                 img, image_b64 = self.screen.capture(cursor=pyautogui.position())
                 img_size = img.size
             want_look = False
+
+            if self.visual and self.visual.get("scan", True):
+                self.event("fx", {"kind": "scan", "rects": [e.rect for e in obs.elements]})
 
             hist = "\n".join(history[-12:]) or "(nothing yet)"
             user = (f"User request: {request}\n\nDone so far:\n{hist}\n\n"
@@ -114,6 +119,7 @@ class Agent:
                                        " do something different or reply done")
                     self.event("state", "acting")
                     self.event("step", describe(a, obs))
+                    self._show(a, obs, img_size)
                     try:
                         res = execute(a, obs, lambda x, y: self.screen.to_screen(x, y, "rel1000", img_size))
                         history.append(f"- {res}")
@@ -134,13 +140,59 @@ class Agent:
                 with open(DEBUG_LOG, "a", encoding="utf-8") as f:
                     f.write(f"\n===== round {rnd} =====\n{user}\n----- reply:\n{''.join(raw)}\n")
             if finished:
+                self.event("fx", {"kind": "done"})
                 self.log(f"=== finished in {time.time() - t_start:.1f}s")
                 return finished
             if n_actions == 0 and not want_look:
                 history.append("- (you produced no valid action; reply with JSON lines only)")
                 if self.cfg.get("debug"):
                     self.log("    raw reply: " + "".join(raw)[:400])
+        self.event("fx", {"kind": "done"})
         return "I ran out of steps before finishing."
+
+    def _show(self, a, obs, img_size):
+        """Show the action on screen just before it runs: the agent cursor glides to the target, which
+        gets highlighted; then a click ripple, typing bubble, keycaps or toast. Costs cursor_ms per action."""
+        if not self.visual:
+            return
+        do = a.get("do")
+        el = obs.by_id.get(a.get("id")) if isinstance(a.get("id"), int) else None
+        point = rect = None
+        if el:
+            point, rect = el.center, el.rect
+        elif do in ("click", "double_click", "right_click") and "x" in a and img_size:
+            try:
+                point = self.screen.to_screen(float(a["x"]), float(a["y"]), "rel1000", img_size)
+            except Exception:
+                point = None
+        ms = int(self.visual.get("cursor_ms", 200))
+        if point:
+            verb = {"click": "Click", "double_click": "Double-click", "right_click": "Right-click",
+                    "type": "Type", "scroll": "Scroll"}.get(do, str(do).capitalize())
+            label = f"{verb} \u00b7 {el.name[:40]}" if el and el.name else verb
+            self.event("fx", {"kind": "target", "point": point, "rect": rect, "label": label})
+            if self.visual.get("real_mouse"):
+                pyautogui.moveTo(*point, duration=ms / 1000)
+            else:
+                time.sleep(ms / 1000)
+        if do in ("click", "double_click", "right_click") and point:
+            self.event("fx", {"kind": "click", "point": point})
+        elif do == "type":
+            self.event("fx", {"kind": "type", "rect": rect, "text": str(a.get("text", ""))})
+            if a.get("enter"):
+                self.event("fx", {"kind": "keys", "keys": ["enter"]})
+        elif do == "key":
+            keys = a.get("keys") or a.get("key") or ""
+            keys = keys.replace(" ", "").split("+") if isinstance(keys, str) else list(keys)
+            self.event("fx", {"kind": "keys", "keys": keys})
+            time.sleep(min(ms, 150) / 1000)
+        elif do == "open":
+            self.event("fx", {"kind": "toast", "text": f"Opening {a.get('target', '')}\u2026"})
+            time.sleep(min(ms, 150) / 1000)
+        elif do == "scroll":
+            self.event("fx", {"kind": "scroll", "direction": a.get("direction", "down")})
+        elif do == "focus":
+            self.event("fx", {"kind": "toast", "text": f"Switching to {a.get('window', '')}"})
 
 
 def describe(a, obs):

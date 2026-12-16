@@ -26,5 +26,12 @@
   "hotkeys": {
     "stop": "ctrl+shift+x",
     "toggle_mic": "ctrl+alt+space"
+  },
+  "visual": {
+    "enabled": true,
+    "cursor_ms": 200,
+    "real_mouse": false,
+    "scan": true,
+    "hide_from_capture": true
   }
 }

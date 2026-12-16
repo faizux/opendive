@@ -6,6 +6,9 @@
   python run.py --text           type commands instead of speaking
   python run.py "open notepad and write a haiku"   run one command and exit
   python run.py --inspect        after 3 s, print what the agent "sees" in the active window
+  python run.py --demo           after 3 s, animate the on-screen effects over the active window (acts on nothing)
+  python run.py --overlay "a command"   run one command with the transcript and effects shown
+  add --record to let screen recorders capture the overlay (it is hidden from screenshots by default)
 """
 import argparse
 import json
@@ -57,8 +60,14 @@ def main():
     ap.add_argument("--inspect", action="store_true")
     ap.add_argument("--no-tts", action="store_true")
     ap.add_argument("--no-overlay", action="store_true")
+    ap.add_argument("--overlay", action="store_true", help="show transcript and effects in --text / command mode")
+    ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--record", action="store_true",
+                    help="let screen recorders capture the overlay (normally hidden from screenshots)")
     args = ap.parse_args()
     cfg = load_cfg()
+    if args.record:
+        cfg.setdefault("visual", {})["hide_from_capture"] = False
 
     from opendive.screen import make_dpi_aware
     make_dpi_aware()
@@ -73,7 +82,8 @@ def main():
         return
 
     voice_mode = not args.text and not args.command
-    if not (voice_mode and not args.no_overlay):
+    use_overlay = args.demo or args.overlay or (voice_mode and not args.no_overlay)
+    if not use_overlay:
         run_agent(args, cfg, ui=None)
         return
 
@@ -93,13 +103,19 @@ def main():
             log("Mic " + ("ON" if ears.enabled else "OFF"))
             ui.post("state", "listening" if ears.enabled else "muted")
 
-    ui = Overlay(on_quit=quit_all, on_toggle_mic=toggle_mic, log_path=str(LOG_PATH))
+    ui = Overlay(on_quit=quit_all, on_toggle_mic=toggle_mic, log_path=str(LOG_PATH), visual=cfg.get("visual"))
 
     def worker():
         import uiautomation as auto
         with auto.UIAutomationInitializerInThread():
             try:
-                run_agent(args, cfg, ui=ui, state=state, toggle_mic=toggle_mic)
+                if args.demo:
+                    run_demo(ui, cfg)
+                else:
+                    run_agent(args, cfg, ui=ui, state=state, toggle_mic=toggle_mic)
+                if args.demo or args.command:
+                    time.sleep(2.5)
+                    ui.post("quit")
             except SystemExit as e:
                 ui.post("reply", str(e) or "opendive stopped.")
                 time.sleep(8)
@@ -115,6 +131,38 @@ def main():
     os._exit(0)
 
 
+def run_demo(ui, cfg):
+    """Animate the effects over whatever window is in front, without touching anything."""
+    from opendive.agent import Agent, describe
+    from opendive.observe import observe
+    from opendive.screen import Screen
+
+    post = ui.post
+    agent = Agent(None, Screen(), cfg["agent"], event=post, visual=cfg.get("visual"))
+    post("state", "thinking")
+    post("heard", "(demo) showing what opendive does, without acting")
+    time.sleep(3)
+    obs = observe()
+    log(f"demo: {len(obs.elements)} elements in '{obs.window_title}'")
+    post("fx", {"kind": "scan", "rects": [e.rect for e in obs.elements]})
+    time.sleep(0.6)
+    post("state", "acting")
+    edits = [e for e in obs.elements if e.kind in ("edit", "document")]
+    buttons = [e for e in obs.elements if e.kind in ("button", "hyperlink", "tabitem", "menuitem")]
+    plan = [{"do": "open", "target": "edge"}]
+    if edits:
+        plan.append({"do": "type", "id": edits[0].id, "text": "hello from opendive", "enter": True})
+    plan += [{"do": "click", "id": b.id} for b in buttons[:3]]
+    plan += [{"do": "key", "keys": "ctrl+l"}, {"do": "scroll", "direction": "down"}]
+    for a in plan:
+        post("step", describe(a, obs))
+        agent._show(a, obs, None)
+        time.sleep(0.9)
+    post("fx", {"kind": "done"})
+    post("reply", "That's what each action looks like.")
+    post("state", "listening")
+
+
 def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
     from opendive.agent import Agent
     from opendive.llm import LocalLLM
@@ -124,7 +172,7 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
     post = ui.post if ui else (lambda kind, text="": None)
     llm = LocalLLM(cfg["llm"])
     log(f"Loading {cfg['llm']['model']} into VRAM...")
-    post("step", "Loading the model")
+    post("note", "Loading the model")
     try:
         llm.warmup()
     except Exception as e:
@@ -137,7 +185,7 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
     if voice_mode:
         from opendive.voice import Ears
         log("Loading speech recognition...")
-        post("step", "Loading speech recognition")
+        post("note", "Loading speech recognition")
         ears = Ears(cfg["voice"], log=log)
         if state is not None:
             state["ears"] = ears
@@ -147,7 +195,8 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
         post("reply", text)
         mouth.say(text)
 
-    agent = Agent(llm, Screen(), cfg["agent"], speak=speak, log=log, stop_flag=stop.is_set, event=post)
+    agent = Agent(llm, Screen(), cfg["agent"], speak=speak, log=log, stop_flag=stop.is_set, event=post,
+                  visual=cfg.get("visual") if ui else None)
 
     try:
         import keyboard
@@ -155,7 +204,7 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
         def stop_pressed():
             stop.set()
             log("STOP pressed")
-            post("step", "Stopping…")
+            post("note", "Stopping…")
 
         keyboard.add_hotkey(cfg["hotkeys"]["stop"], stop_pressed)
         if ears:
@@ -175,6 +224,9 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
     def do(cmd):
         stop.clear()
         log(f">>> {cmd}")
+        if not voice_mode:
+            post("heard", cmd)
+            post("state", "thinking")
         result = agent.run(cmd)
         speak(result)
         post("state", idle_state())
@@ -207,7 +259,7 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
                 if busy.is_set():
                     stop.set()
                     log("STOP (voice)")
-                    post("step", "Stopping…")
+                    post("note", "Stopping…")
                 continue
             now = time.time()
             if busy.is_set() and last["text"] and now - last["t"] < 4.0:
@@ -226,7 +278,7 @@ def run_agent(args, cfg, ui=None, state=None, toggle_mic=None):
     ears.start()
     threading.Thread(target=router, daemon=True).start()
     post("state", "listening")
-    post("step", "")
+    post("note", "")
     mouth.say("opendive is listening.")
     log(f"Talk normally. Say 'stop' to interrupt. {cfg['hotkeys']['toggle_mic']} mutes the mic, "
         f"{cfg['hotkeys']['stop']} stops a task." + (" Quit from the tray icon." if ui else " Ctrl+C here to quit."))

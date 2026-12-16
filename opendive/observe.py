@@ -188,6 +188,19 @@ def observe(max_depth=30, max_nodes=2500, time_budget=0.8):
     if top is None:
         top = win
     title = _name(top) if top else ""
+    if title.startswith("opendive"):
+        # our own overlay somehow got focus: read the window under it instead
+        try:
+            u32 = __import__("ctypes").windll.user32
+            h = u32.GetWindow(top.NativeWindowHandle, 2)  # GW_HWNDNEXT
+            while h and (not u32.IsWindowVisible(h) or _name(auto.ControlFromHandle(h)).startswith("opendive")
+                         or not _name(auto.ControlFromHandle(h))):
+                h = u32.GetWindow(h, 2)
+            if h:
+                top = auto.ControlFromHandle(h)
+                title = _name(top)
+        except Exception:
+            pass
     try:
         app = __import__("psutil").Process(top.ProcessId).name()
     except Exception:

@@ -14,7 +14,8 @@ Inspired by cloud voice computer-use products, built to run entirely offline on 
 - **Acts instantly**: elements are invoked directly through accessibility APIs. `open` launches apps, files and URLs in one step.
 - **Streams actions**: the model writes one JSON action per line, and each runs as soon as its line is complete.
 - **Vision fallback**: if an app has no readable UI tree (games, canvases) it gets a screenshot and clicks by position.
-- **Live transcript overlay + tray icon**: see what it heard, what it is doing and its answer; no console window needed.
+- **See every action live**: an agent cursor glides to each target, which is highlighted; typing, shortcuts and app launches are shown too.
+- **Live transcript overlay + tray icon**: see what it heard, each step and its answer; no console window needed.
 - **Interrupt anytime**: say "stop", press Ctrl+Shift+X, or move the mouse into a screen corner.
 
 ## How it works
@@ -85,6 +86,24 @@ Measured on a laptop RTX 2000 Ada (8 GB):
 - **`start.bat --inspect`**: shows the element list the agent sees for the active window. Use this to check that an app is readable.
 
 The log prints the timing of every round (how long it took to read the UI, when the first action came, total time), so you can see where the time goes.
+
+## See what it's doing
+
+opendive acts through accessibility APIs, which are invisible by themselves, so it shows every action on screen:
+
+- An **agent cursor** (a blue dot labelled "opendive") glides to each target just before the action fires.
+- The **target is outlined**, with a label such as `Click · Search Wikipedia`; clicks show a ripple.
+- **Typing** appears in a bubble next to the field; **shortcuts** show as keycaps (`Ctrl` + `L`, `Enter`);
+  **opening** an app or URL shows a toast; a faint **scan** outlines the elements it just read.
+- The transcript card lists the steps as they happen (✓ done, ● current).
+
+This costs `visual.cursor_ms` (200 ms) per element action. Settings in `config.json` → `visual`:
+`enabled`, `cursor_ms`, `scan`, `real_mouse` (move the real pointer instead of the agent cursor) and
+`hide_from_capture` (the overlay is invisible to screenshots so the model never sees it).
+
+- `python run.py --demo` plays the effects over the window in front without touching anything.
+- Add `--record` to make the overlay visible to screen recorders, e.g. for a demo video.
+- `python run.py --overlay "open notepad and type hi"` runs one typed command with everything shown.
 
 ## Tuning (`config.json`)
 
